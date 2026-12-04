@@ -1,11 +1,12 @@
 """Talks to the model server. The only module that knows about HTTP.
 
-Phase 0 steps (see PLAN.md):
-  1. Write `chat()` (no streaming) and check you get a reply.
-  2. Write `stream_chat()`: same request with "stream": true, parsed line by line.
+Alice's own model server (model/serve.py, Phase 8) speaks the standard "chat completions" protocol:
+POST a JSON list of messages to /v1/chat/completions and get the model's reply back,
+either all at once or streamed piece by piece.
 """
 import http.client
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -15,6 +16,8 @@ from . import config
 class LLMError(Exception):
     """Raised with a clear, human-readable message: server not running, model not loaded, bad response."""
 
+
+# ---------------------------------------------------------------- step 1: send a request
 
 def _post(path, payload):
     """POST JSON and return the response. The caller closes it."""
@@ -38,6 +41,30 @@ def _post(path, payload):
         ) from exc
 
 
+def _error_message(body):
+    """Pull the human-readable part out of an error response, whatever shape it has."""
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+    try:
+        error = json.loads(text).get("error", text)
+    except (ValueError, AttributeError):
+        return text.strip()[:300]
+    if isinstance(error, dict):
+        error = error.get("message", error)
+    return str(error)[:300]
+
+
+def _payload(messages, stream):
+    """The JSON body both kinds of request share."""
+    return {
+        "model": config.MODEL,
+        "messages": messages,
+        "temperature": config.TEMPERATURE,
+        "stream": stream,
+    }
+
+
+# ---------------------------------------------------------------- step 2: one full reply
+
 def chat(messages):
     """Send the conversation and return a single, non-streamed text reply."""
     payload = dict(model=config.MODEL, messages=messages,
@@ -54,19 +81,43 @@ def chat(messages):
     return content
 
 
-def stream_chat(messages):
-    """Like `chat`, but yield the reply in pieces as the model writes it.
+# ---------------------------------------------------------------- step 3: streaming
 
-    The server sends Server-Sent Events, one per line:
+def parse_sse(lines):
+    """Turn raw Server-Sent Events lines (bytes) into parsed JSON objects. Stops at `data: [DONE]`.
+
+    A stream looks like this, one event per line with blank lines between them:
         data: {"choices": [{"delta": {"content": "Hel"}}]}
-        data: {"choices": [{"delta": {"content": "lo"}}]}
-        data: [DONE]
 
-    TODO:
-      - POST with "stream": True
-      - read the response line by line (it is bytes: decode, strip)
-      - skip blank lines; stop at "data: [DONE]"
-      - json-parse what follows "data: " and yield delta.get("content") when it is not empty
+        data: {"choices": [{"delta": {"content": "lo"}}]}
+
+        data: [DONE]
+    Lines starting with ":" are comments (servers send them as keep-alives).
     """
-    raise NotImplementedError
-    yield  # makes this a generator; remove once implemented
+    for raw in lines:
+        line = raw.decode("utf-8").strip()
+        if not line.startswith("data:"):
+            continue  # blank separators, comments, and fields we don't use (event:, id:)
+        data = line[len("data:"):].strip()
+        if data == "[DONE]":
+            return
+        yield json.loads(data)
+
+
+def stream_chat(messages):
+    """Like `chat`, but yield the reply in pieces as the model writes it."""
+    try:
+        with _post("/chat/completions", _payload(messages, stream=True)) as response:
+            for event in parse_sse(response):  # iterating an HTTP response gives one line at a time
+                if "error" in event:
+                    raise LLMError(f"The model server reported an error: {_error_message(json.dumps(event))}")
+                choices = event.get("choices") or []
+                if not choices:
+                    continue  # some events only carry usage statistics
+                piece = (choices[0].get("delta") or {}).get("content")
+                if piece:
+                    yield piece
+    except socket.timeout:
+        raise LLMError(f"The model server stopped sending for {config.TIMEOUT} seconds.") from None
+    except ValueError as e:  # json.loads failed: the server sent something that isn't JSON
+        raise LLMError(f"Couldn't read the model server's stream: {e}") from None

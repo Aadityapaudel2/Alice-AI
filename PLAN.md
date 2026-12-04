@@ -1,142 +1,182 @@
-# Alice: skeleton plan
+# Alice: plan
 
-Alice is a personal assistant written from scratch: no LangChain, no agent frameworks, just Python's standard
-library talking to the local models that already run on this Mac (through LM Studio at `http://127.0.0.1:1234/v1`).
-She lives in `alice/`, separate from Iverson AI (`studio/`), which keeps working as it is.
+Alice is a language model built **entirely from scratch**: her own tokenizer, her own neural network, trained
+from random numbers on this Mac, then taught to chat and given abilities. No pretrained models: no Qwen, no
+GPT-OSS, no Llama, no downloaded weights of any kind. Every number in her "brain" comes from training we run.
 
-## The one idea to get right first
+## What "from scratch" means here
 
-Everything goes through **one core loop that emits events**. The terminal, a future web page and a future voice
-interface are only different ways of showing those events.
+| We write ourselves | We use as-is | Why |
+|---|---|---|
+| Autograd (by hand first, to understand it) | Python, NumPy | Arrays and maths, nothing AI-specific |
+| The tokenizer (BPE) | **MLX** (Apple's GPU array library) from Phase 3 on | Turns `a @ b` into GPU work. Writing GPU kernels yourself is a separate field, and training on the CPU would be roughly 100× too slow |
+| The transformer, layer by layer | Public text datasets | A model learns from text; we can't write billions of words |
+| The training loop, optimizer, schedules | | |
+| Sampling, KV cache, the inference server | | |
+| Chat training, tools, memory | | |
+
+MLX's built-in `mlx.nn` layers and optimizers are off limits: we write our own versions. We use only its
+arrays, its maths and its `mx.grad`, and only after writing our own autograd in Phase 1 so we know what it does.
+
+## Be realistic about the result
+
+The Mac (M5 Max, 128 GB) can train a model of **10 to 150 million parameters** in hours to days. That's the size
+of GPT-2 (2019). Expect:
+
+- **After pretraining:** fluent, grammatical English with a recognisable style. Weak on facts, easily confused, no real reasoning.
+- **After chat training:** she answers in turns, knows she is Alice and follows simple instructions. Small talk works; anything hard doesn't.
+- **What she won't be:** anywhere near Qwen or GPT-OSS. They were trained on 10,000+ times more compute.
+
+Alice's value is that **you understand and own every part of her**, and every phase makes her measurably better.
+
+## The phases
+
+Each phase ends with something you can run and a **done when** check. Don't skip ahead. Each phase is the
+foundation the next one stands on. Rough times assume a few evenings a week.
 
 ```
- you ──► interface (CLI / web / voice)
-              │  user message
-              ▼
-        agent.run(conversation)  ──yields──►  TextDelta · ToolCall · ToolResult · Done · Error
-              │
-      ┌───────┼──────────────┬──────────────┐
-      ▼       ▼              ▼              ▼
-    llm.py  conversation.py  tools/        memory/
-   (model)  (history, budget) (actions)    (remember, recall)
+ 1 Neurons & autograd ─► 2 Language models ─► 3 GPU (MLX) ─► 4 Transformer ─► 5 Tokenizer
+                                                                                      │
+ 9 New abilities ◄─ 8 Bring her to life ◄─ 7 Teach her to chat ◄─ 6 Pretrain Alice-base
 ```
 
-If `agent.run` never prints and never reads input itself, every later phase is an addition, not a rewrite.
+### Phase 1: neurons and autograd (1 to 2 weeks)
 
-## Folder layout
+**Learn:** neuron, layer, activation, loss, gradient, chain rule, backpropagation, gradient descent.
+Maths to review: derivatives and the chain rule; vectors and the dot product.
+
+**Build** (pure Python, in `learn/`):
+1. `01_xor.py`: a network that learns XOR with hand-written gradients. *(Provided. Run it, then break it on purpose: change the learning rate, hidden size, activation.)*
+2. `02_autograd.py`: a `Value` class that records every `+`, `*`, `tanh` and `exp` it takes part in, then `backward()` walks that graph in reverse and fills in every `.grad` with the chain rule.
+3. `03_mlp.py`: `Neuron`, `Layer` and `MLP` classes built on `Value`, trained on a small dataset.
+
+**Done when:** your autograd's gradients match **numerical gradients** (nudge each input by 0.0001 and measure
+the change) to 5 decimal places, and your MLP solves XOR using `backward()` instead of hand-written maths.
+
+### Phase 2: language models, the simple way (1 to 2 weeks)
+
+**Learn:** what a language model *is* (a probability for every possible next token), tokens, softmax,
+cross-entropy loss, embeddings, train/validation split, overfitting, sampling and temperature.
+
+**Build** (NumPy, character level, on a small text such as a book from Project Gutenberg):
+1. **Bigram by counting:** count how often each character follows each other one, turn the counts into probabilities and sample. No training involved.
+2. **Neural bigram:** the same thing learned by gradient descent. It should reach the same loss as counting, which proves the training works.
+3. **MLP language model:** look at the last 3 to 8 characters through an embedding table and a hidden layer. This is Bengio et al.'s 2003 model, the ancestor of every LLM.
+
+**Done when:** you can print the validation loss for all three (each beating the last), and the MLP generates
+text that looks like the book's style even though the words are often nonsense.
+
+### Phase 3: move to the GPU with MLX (1 week)
+
+**Learn:** tensors and shapes, broadcasting, batching, why the GPU is fast, the Adam optimizer, learning-rate warmup and decay, weight initialisation.
+
+**Build:** rewrite the Phase 2 MLP in MLX arrays. Write **your own** Adam and learning-rate schedule. Check
+that `mx.grad` gives the same gradients as your Phase 1 autograd on a small example.
+
+**Done when:** same loss as Phase 2, at least 20× faster, with batches of 64 or more.
+
+### Phase 4: the transformer (2 to 3 weeks; the heart of it all)
+
+**Learn and build, one piece at a time,** each tested on its own:
+1. **Self-attention (one head):** each position makes a *query*, *key* and *value*; query·key scores say how much each earlier position matters; softmax them and take a weighted sum of values.
+2. **Causal mask:** a position may only look backwards, never at the future it's trying to predict.
+3. **Multi-head attention:** several attention heads in parallel, each free to learn a different pattern.
+4. **Feed-forward block:** a 2-layer MLP applied to each position.
+5. **Residual connections and RMSNorm:** what lets you stack many blocks deep and still train.
+6. **Position information:** learned position embeddings first, then **RoPE** (rotary embeddings, what modern models use).
+7. **The full GPT:** embedding → N blocks → norm → output layer.
+
+Train a character-level model (about 10M parameters) on a small corpus such as the complete works of Shakespeare.
+
+**Done when:** validation loss is clearly below the Phase 2 MLP's, and samples have real words, character names and dialogue structure.
+
+### Phase 5: the tokenizer (1 week)
+
+**Learn:** why characters are inefficient and whole words don't work; **byte-pair encoding** (BPE): start with
+the 256 possible bytes, then repeatedly merge the most common adjacent pair into a new token.
+
+**Build** `model/tokenizer.py`: train BPE on a sample of the pretraining text (vocabulary of about 16,000), with
+`encode` and `decode`, save and load, and **special tokens** reserved for chat (`<|user|>`, `<|alice|>`, `<|end|>`).
+
+**Done when:** `decode(encode(text)) == text` for any text, emoji and every language included, and an average English word is about 1.3 tokens.
+
+### Phase 6: pretrain Alice-base (2 to 4 weeks, mostly the Mac working overnight)
+
+**Learn:** scaling laws (about 20 training tokens per parameter is a good balance), data quality, memory
+budgeting, checkpoints, gradient accumulation, mixed precision, and reading loss curves.
+
+**Build:**
+1. **Data pipeline** (`model/data.py`): download public text, clean it, deduplicate it, tokenize it and store it as compact binary shards on disk.
+   Suggested sources, all human-written: **FineWeb-Edu** (educational web pages), **Wikipedia**, **Project Gutenberg** (books).
+2. **Training script** (`model/train.py`): config file, logging, validation every N steps, checkpoint save and **resume**, and sample text printed as it trains.
+3. **A ladder of sizes.** Never start with the big one:
+
+| Model | Parameters | Training tokens | Rough time on this Mac | Purpose |
+|---|---|---|---|---|
+| alice-tiny | ~1M | 20M | minutes | Does everything run? Can it memorise a tiny dataset? |
+| alice-small | ~10M | 200M | 1 to 2 hours | First real result; tune the learning rate here |
+| alice-medium | ~40M | 1B | about half a day | Check gains carry over as size grows |
+| alice-base | ~125M | 2.5B | 2 to 4 days | The real Alice |
+
+*(These times are estimates. You'll measure your own tokens per second at alice-tiny and recalculate.)*
+
+**Done when:** alice-base writes coherent paragraphs on a topic you give it, and her validation loss beats alice-medium's.
+
+### Phase 7: teach her to chat (1 to 2 weeks)
+
+A pretrained model only *continues text*. Chat training shows her thousands of conversations in a fixed format:
+
+```
+<|user|>What's the capital of France?<|end|><|alice|>Paris.<|end|>
+```
+
+**Learn:** supervised fine-tuning (SFT), chat templates, **loss masking** (learning only from Alice's turns, not
+the user's), low learning rates, and how fine-tuning can make a model forget what it learned before.
+
+**Build** `model/sft.py`. Use human-written conversation datasets (**OpenAssistant**, **Dolly 15k**) plus about
+a hundred conversations you write yourself about who Alice is.
+
+**Done when:** in a chat she stays in turn, stops at `<|end|>`, says her name is Alice, and gives short, relevant answers to simple questions.
+
+### Phase 8: bring her to life (1 to 2 weeks)
+
+**Learn:** autoregressive generation, temperature, top-k and top-p sampling, the **KV cache** (why generating
+the 500th token shouldn't redo the work for the first 499), and stop tokens.
+
+**Build:**
+1. `model/generate.py`: generation with a KV cache and the sampling options above, streaming one token at a time.
+2. `model/serve.py`: a small HTTP server (standard library) that speaks the same `/v1/chat/completions`
+   protocol, streaming included. **The chat app in `alice/` already speaks it**: `python -m alice` then talks
+   to her own brain with no changes.
+
+**Done when:** `python -m alice` chats with Alice's own model, replies start in under a second, and the KV cache makes generation at least 5× faster than without it.
+
+### Phase 9: new abilities (ongoing)
+
+Each of these is its own project. Pick in any order:
+
+- **Better answers: preference tuning (DPO).** Write pairs of better and worse answers and train her to prefer the better one.
+- **Tools:** train on conversations where she writes `<|tool|>calculate(17*23)<|end|>`. The app runs it and feeds back the result. Even a small model can learn to call a calculator.
+- **Memory:** the app looks up facts in a database and puts the matching ones in her prompt. BM25 search is written by hand; later, train your own small embedding model.
+- **Longer context:** train with longer sequences and extend RoPE.
+- **Specialist skills:** continue pretraining on code, maths, or your own notes.
+- **Bigger Alice:** once everything works at 125M, scaling up is mostly a matter of time and patience.
+
+## Ground rules
+
+1. **Test every piece on its own** before connecting it to the others: shapes, gradients, round trips.
+2. **Overfit a tiny batch first.** If a model can't memorise 10 examples, it has a bug. Find it before spending a night training.
+3. **Write down every training run** (`runs/NOTES.md`): config, loss, what you learned.
+4. **Commit after every "done when".**
+
+## Where the code goes
 
 ```
 alice/
-├── PLAN.md               this file
-├── README.md             how to run her (write in phase 0)
-├── alice/
-│   ├── __init__.py
-│   ├── __main__.py       `python -m alice` → terminal chat
-│   ├── config.py         model ids, server URL, paths, limits
-│   ├── persona.md        who Alice is (her system prompt), plain text you can edit
-│   ├── events.py         the event types the core emits
-│   ├── llm.py            HTTP client for the model server: streaming, tool calls
-│   ├── conversation.py   message history, token budget, trimming, saving
-│   ├── agent.py          the loop: ask model → run tools → feed results back → repeat
-│   ├── router.py         picks the model for a request (phase 4)
-│   ├── tools/
-│   │   ├── __init__.py   registry: @tool decorator → JSON schema
-│   │   └── basic.py      first tools (time, calculator, read file, run python)
-│   ├── memory/
-│   │   ├── store.py      SQLite: facts, conversation summaries
-│   │   └── search.py     recall: BM25 first, embeddings later
-│   └── server.py         HTTP API for a web page (phase 5)
-├── tests/                one test file per module, plus scripted conversations
-└── data/                 memory.db, transcripts (git-ignored, stays on this Mac)
+├── learn/        Phases 1 to 3: small, standalone exercises
+├── model/        Phases 4 to 8: tokenizer, GPT, data, training, generation, server
+├── alice/        the chat app (already working; talks to any /v1/chat/completions server)
+├── tests/
+├── data/         datasets and tokenized shards (git-ignored, large)
+└── checkpoints/  trained weights (git-ignored, large)
 ```
-
-## Phases
-
-Each phase ends with something you can run. Don't start the next one until the "done when" line is true.
-
-### Phase 0: talk to a model (start here)
-
-1. `config.py`: `BASE_URL`, `MODEL = "qwen/qwen3.6-35b-a3b"` (fast; good for iterating), `TIMEOUT`.
-2. `llm.py`: one function, `stream_chat(messages, tools=None)`, that POSTs to `/v1/chat/completions` with
-   `"stream": true` using `urllib`, reads the server-sent events line by line (`data: {...}` … `data: [DONE]`)
-   and yields text pieces. Writing this SSE parser yourself is the first "from scratch" lesson.
-3. `__main__.py`: a loop that reads a line, appends it to a list of messages, prints the streamed reply, appends
-   the reply. Ctrl+D quits.
-4. `persona.md`: a short paragraph that defines Alice. Loaded as the system message.
-
-**Done when:** `python -m alice` streams a reply from Qwen, remembers what you said three turns ago, and says
-her name is Alice. Clear errors if LM Studio isn't running or the model isn't loaded.
-
-### Phase 1: a proper conversation
-
-- `events.py` and `agent.py`: move the reply logic out of `__main__.py`; `agent.run()` yields events, the CLI prints them.
-- `conversation.py`: a `Conversation` class (messages, add, to_api). Count tokens (rough: chars ÷ 4 to start;
-  later the model's `tokenizer.json`). When near the context limit, drop or summarise the oldest turns, never the system prompt.
-- Save every conversation to `data/transcripts/YYYY-MM.jsonl`.
-- Slash commands in the CLI: `/new`, `/model`, `/save`, `/quit`.
-
-**Done when:** a 100-turn chat doesn't crash on context length, and transcripts are on disk.
-
-### Phase 2: tools and the agent loop
-
-- `tools/__init__.py`: a `@tool` decorator that reads a function's signature and docstring and builds the JSON
-  schema the model needs. A registry maps names to functions.
-- `llm.py`: pass `tools=` and parse streamed `tool_calls` deltas (arguments arrive in fragments; join them).
-- `agent.py`: loop: call the model → if it asked for tools, run them, append results as `role: "tool"`
-  messages, call again → stop when it answers in plain text or after `MAX_STEPS` (say 8).
-- First tools: `current_time`, `calculate`, `read_file` (only inside folders you allow), `run_python`
-  (sandboxed, no network, time limit; Iverson's code checker in `studio/server.py` shows one way).
-- Ask before any tool that changes something (writes a file, sends anything). Read-only tools run freely.
-
-**Done when:** "what's 17% of 2,340 and what time is it?" makes two tool calls and one correct answer,
-and a broken tool returns an error to the model instead of crashing Alice.
-
-### Phase 3: memory
-
-- `memory/store.py`: SQLite tables for `facts` (text, source, created) and `summaries` (one per finished conversation).
-- A `remember(fact)` tool Alice can call, plus `/forget`.
-- `memory/search.py`: BM25 written by hand (tokenise, document frequencies, score). Before each turn, recall the
-  top few facts and put them in the system message. Swap in embeddings later behind the same `search()` function.
-- Optional: index `knowledge/index.json` (your GitHub data) as a read-only memory source.
-
-**Done when:** tell her something on Monday, start a new conversation, and she uses it unprompted on Tuesday.
-
-### Phase 4: choosing the brain
-
-- `router.py`: send coding work to Qwen 35B and hard reasoning to GPT-OSS 120B. Start with simple rules; later
-  ask the small model to classify. Only one big model fits in memory at a time, so loading/unloading
-  (`lms load` / `lms unload`) is part of the router's job.
-
-**Done when:** `/model auto` picks sensibly and switching models doesn't need you to touch LM Studio.
-
-### Phase 5: other ways to reach her
-
-- `server.py`: a small HTTP server that streams the same events to a web page (server-sent events again,
-  this time on the sending side). Bind to `127.0.0.1` until you've added a login.
-- Later: voice in (Whisper on MLX) and voice out (a local TTS), image/video by calling the existing `bin/image`
-  and `bin/video` as tools.
-
-### Phase 6 and ongoing: tests and evals
-
-- Unit tests for the pieces that are pure logic: SSE parsing, tool schema generation, token budgeting, BM25.
-- `tests/scenarios/`: scripted conversations with expected behaviour (did she call the right tool? did she
-  recall the fact?). Run them after every change to persona, router or model.
-
-## Decisions to make early
-
-| Question | Suggested default | Why |
-|---|---|---|
-| How to reach the model | LM Studio's OpenAI-style HTTP API | Already running; the same code works with any other server later. Calling `mlx-lm` in-process is a later option behind `llm.py`. |
-| Tool calling | The API's native `tools` field | Qwen 3.6 and GPT-OSS both support it. Writing your own text-based tool format is a good later exercise. |
-| Dependencies | Standard library only | Matches "from scratch" and `studio/server.py`; add a package only when it saves real work. |
-| Default model while building | Qwen 35B-A3B | Loads and answers much faster than the 120B. |
-| Where data lives | `alice/data/`, git-ignored | Conversations and memories stay on this Mac. |
-
-## What to do first, today
-
-1. Create `alice/alice/` with `__init__.py`, `config.py` and `persona.md`.
-2. Write `llm.py` with a non-streaming call first (`"stream": false`), print the reply, and confirm the round trip.
-3. Switch it to streaming and write the SSE parser.
-4. Wrap it in the REPL in `__main__.py`.
-
-That is Phase 0, roughly 100 lines in total.

@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body { margin: 0; }</style>
+<title>How AI Is Built</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a single reading column like a lab workbook; diagrams and hands-on panels sit in the flow, a glossary closes it. */
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --fg: #18202e;
+  --muted: #5b6678;
+  --rule: #dbe1ea;
+  --accent: #2b55d9;      /* ink blue: the model, its line, its choices */
+  --accent-soft: #e5ecfd;
+  --warm: #c86a12;        /* amber: errors, gradients, things to fix */
+  --warm-soft: #fbeedd;
+  --good: #19865a;
+  --code-bg: #eef2f8;
+  --font-display: "Space Grotesk", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f131a; --surface: #161b24; --fg: #e3e8f1; --muted: #98a3b6; --rule: #283040;
+    --accent: #84a0ff; --accent-soft: #1d2740; --warm: #f0a55a; --warm-soft: #33261a;
+    --good: #4fc28e; --code-bg: #1a202b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f131a; --surface: #161b24; --fg: #e3e8f1; --muted: #98a3b6; --rule: #283040;
+  --accent: #84a0ff; --accent-soft: #1d2740; --warm: #f0a55a; --warm-soft: #33261a;
+  --good: #4fc28e; --code-bg: #1a202b; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 17px; line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.page { max-width: 720px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(2.3rem, 7vw, 3.4rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: 1.15rem; font-weight: 600; margin-top: 8px; }
+p { margin: 0; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.6; }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.hero { padding-block: 56px 32px; display: grid; gap: 18px; border-bottom: 1px solid var(--rule); }
+.eyebrow { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.lede { font-size: 1.2rem; color: var(--muted); max-width: 60ch; }
+.meta { font-size: 0.9rem; color: var(--muted); }
+
+nav.toc { padding-block: 28px; border-bottom: 1px solid var(--rule); }
+nav.toc ol { margin: 10px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 24px; counter-reset: toc; }
+nav.toc li { counter-increment: toc; display: flex; gap: 10px; font-size: 0.95rem; }
+nav.toc li::before { content: counter(toc, decimal-leading-zero); font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); padding-top: 3px; }
+nav.toc a { color: var(--fg); text-decoration: none; }
+nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+
+section.ch { padding-block: 44px 8px; display: grid; gap: 18px; }
+.chno { font-family: var(--font-mono); font-size: 0.8rem; color: var(--accent); letter-spacing: 0.06em; }
+.ch > header { display: grid; gap: 6px; }
+
+.key { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 14px 18px; border-radius: 0 8px 8px 0; }
+.key p + p { margin-top: 8px; }
+.note { font-size: 0.93rem; color: var(--muted); }
+.alice { border: 1px dashed var(--rule); border-radius: 8px; padding: 12px 16px; font-size: 0.95rem; display: grid; gap: 4px; }
+.alice b { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 500; }
+
+figure { margin: 0; display: grid; gap: 8px; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font-size: 0.88rem; color: var(--muted); }
+.diagram { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 14px; overflow-x: auto; }
+
+.lab { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px; display: grid; gap: 14px; }
+.lab-title { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--warm); }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 20px; }
+.slider { display: grid; gap: 4px; font-size: 0.9rem; }
+.slider span { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.slider output { font-family: var(--font-mono); }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  font: 500 0.9rem var(--font-body); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--rule); border-radius: 7px; padding: 7px 13px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+button.primary:hover { filter: brightness(1.08); color: var(--surface); }
+.readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.readout div { display: grid; gap: 2px; padding: 8px 10px; background: var(--bg); border-radius: 8px; }
+.readout small { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.readout output { font-family: var(--font-mono); font-size: 1.02rem; font-variant-numeric: tabular-nums; }
+.hint { font-size: 0.9rem; color: var(--muted); }
+.hint b { color: var(--warm); font-weight: 600; }
+
+.bars { display: grid; gap: 5px; }
+.bar { display: grid; grid-template-columns: 34px 1fr 52px; gap: 10px; align-items: center; font-family: var(--font-mono); font-size: 0.88rem; }
+.bar .track { height: 14px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--accent); border-radius: 4px; }
+.bar .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chars { display: flex; flex-wrap: wrap; gap: 5px; }
+.chars button { font-family: var(--font-mono); padding: 4px 9px; min-width: 34px; }
+.chars button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.gen { font-family: var(--font-mono); font-size: 0.9rem; background: var(--bg); border-radius: 8px; padding: 10px 12px; min-height: 3.2em; overflow-wrap: anywhere; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 600; font-size: 0.85rem; color: var(--muted); }
+tr:last-child td { border-bottom: none; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.loop div { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 10px; display: grid; gap: 2px; font-size: 0.88rem; }
+.loop b { font-family: var(--font-display); font-size: 0.98rem; }
+.loop i { font-style: normal; font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent); }
+@media (max-width: 560px) { .loop { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+dl.gloss { margin: 0; display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 8px 18px; }
+dl.gloss dt { font-family: var(--font-display); font-weight: 600; }
+dl.gloss dd { margin: 0; color: var(--muted); }
+@media (max-width: 520px) { dl.gloss { grid-template-columns: 1fr; } dl.gloss dd { margin-bottom: 8px; } }
+
+ul.tidy { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 0.9rem; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="page">
+
+<header class="hero">
+  <div class="eyebrow">Alice · Reading before Phase 1</div>
+  <h1>How AI Is Built</h1>
+  <p class="lede">You know some Python. That's enough. This guide starts from "what even is AI?" and ends with how a chatbot like Alice is trained, run and given new abilities. No maths beyond school level, and every idea comes with something you can try.</p>
+  <p class="meta">About 30 minutes to read. Two hands-on panels. Glossary at the end.</p>
+</header>
+
+<nav class="toc" aria-label="Chapters">
+  <div class="eyebrow">Chapters</div>
+  <ol>
+    <li><a href="#what">What AI actually is</a></li>
+    <li><a href="#first-model">Your first model</a></li>
+    <li><a href="#gradients">Finding the way downhill</a></li>
+    <li><a href="#neurons">Neurons</a></li>
+    <li><a href="#networks">Networks</a></li>
+    <li><a href="#backprop">Backpropagation</a></li>
+    <li><a href="#words">From numbers to words</a></li>
+    <li><a href="#embeddings">Meaning as numbers</a></li>
+    <li><a href="#attention">Transformers and attention</a></li>
+    <li><a href="#making">Making a chatbot</a></li>
+    <li><a href="#abilities">Adding abilities</a></li>
+    <li><a href="#path">Your path with Alice</a></li>
+  </ol>
+</nav>
+
+<!-- 1 -->
+<section class="ch" id="what">
+  <header><div class="chno">01</div><h2>What AI actually is</h2></header>
+  <p>For most of computing history, programs were <strong>rules a person wrote</strong>. Here's a spam filter written that way:</p>
+<pre><code>def is_spam(email):
+    if "free money" in email.lower():
+        return True
+    if email.count("!") &gt; 5:
+        return True
+    return False</code></pre>
+  <p>This breaks the moment a spammer writes "fr3e m0ney". You'd need thousands of rules, and you'd still miss things. For problems like recognising a cat in a photo, understanding a sentence or translating French, nobody knows how to write the rules down at all.</p>
+  <p>Modern AI flips this around. Instead of writing the rules, you write a function with <strong>lots of adjustable numbers inside it</strong>, show it thousands of examples ("this email is spam, this one isn't"), and let a procedure adjust the numbers until the function gets the examples right.</p>
+  <div class="key">
+    <p><strong>A model is a function with adjustable numbers inside.</strong> Those numbers are called <em>parameters</em> or <em>weights</em>.</p>
+    <p><strong>Training</strong> is the automatic process of choosing those numbers so the function gives the right answers on examples.</p>
+  </div>
+  <p>That's the whole idea. ChatGPT, image generators and self-driving systems are all this idea at enormous scale. A big chatbot is a function with billions of numbers in it, and "training" is how those numbers were chosen.</p>
+  <p class="note">"AI" is a broad word and once meant hand-written rules too. These days it almost always means this learned-from-examples kind, also called <em>machine learning</em>. <em>Deep learning</em> is machine learning with neural networks, which you'll meet in chapter 4.</p>
+</section>
+
+<!-- 2 -->
+<section class="ch" id="first-model">
+  <header><div class="chno">02</div><h2>Your first model: two numbers</h2></header>
+  <p>Let's train the smallest model possible. The task: convert Celsius to Fahrenheit. You probably know the formula, but pretend you don't. All you have is a few measurements:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>°C</th><td class="num">−10</td><td class="num">0</td><td class="num">10</td><td class="num">20</td><td class="num">30</td><td class="num">40</td></tr></thead>
+    <tbody><tr><th>°F</th><td class="num">14</td><td class="num">32</td><td class="num">50</td><td class="num">68</td><td class="num">86</td><td class="num">104</td></tr></tbody>
+  </table></div>
+  <p>We guess the answer has the shape <code>F = w × C + b</code>. <code>w</code> and <code>b</code> are the model's two parameters. We don't know them, so we start with both at 0, which gives terrible answers. Then we need a way to measure <em>how</em> terrible.</p>
+  <p>That measure is called the <strong>loss</strong>. For each example, take the guess minus the right answer (the <em>error</em>), square it so negatives don't cancel positives, and average over all examples. A loss of 0 means perfect. Training means <strong>making the loss as small as possible</strong>.</p>
+
+  <div class="lab" id="lab-temp">
+    <div class="lab-title">Try it · Train by hand, then let the computer do it</div>
+    <figure>
+      <svg id="tchart" viewBox="0 0 400 260" role="img" aria-label="Chart of the six measurements and the model's current line">
+        <defs><clipPath id="plot"><rect x="40" y="10" width="345" height="220"></rect></clipPath></defs>
+        <g id="tgrid"></g>
+        <g clip-path="url(#plot)"><g id="terr"></g><line id="tline" stroke="var(--accent)" stroke-width="2.5" fill="none"></line></g>
+        <g id="tpts"></g>
+      </svg>
+      <figcaption>Dots: the measurements. Blue line: the model's current guess. Amber lines: the errors. The loss is built from these.</figcaption>
+    </figure>
+    <div class="controls">
+      <label class="slider" for="w-in"><span>w (slope) <output id="w-out">0.00</output></span><input id="w-in" type="range" min="0" max="3" step="0.01" value="0"></label>
+      <label class="slider" for="b-in"><span>b (starting point) <output id="b-out">0.0</output></span><input id="b-in" type="range" min="0" max="50" step="0.1" value="0"></label>
+    </div>
+    <div class="readout">
+      <div><small>Loss</small><output id="loss-out">0</output></div>
+      <div><small>Training steps</small><output id="steps-out">0</output></div>
+      <div><small>100 °C becomes</small><output id="pred-out">0 °F</output></div>
+    </div>
+    <p class="hint" id="hint">Downhill: …</p>
+    <div class="buttons">
+      <button id="step1" type="button">1 step</button>
+      <button id="step100" type="button">100 steps</button>
+      <button id="train" type="button" class="primary">Train to 5,000 steps</button>
+      <button id="reset" type="button">Reset to 0</button>
+    </div>
+    <p class="note">First, drag the sliders and try to get the loss near zero yourself. Then reset and press the buttons. Each step nudges <code>w</code> and <code>b</code> a little in the direction that lowers the loss. The answer it finds, w = 1.8 and b = 32, is the real formula. Nobody told it that.</p>
+  </div>
+
+  <p>The same thing in Python. This is a complete training program:</p>
+<pre><code>data = [(-10, 14), (0, 32), (10, 50), (20, 68), (30, 86), (40, 104)]
+w, b = 0.0, 0.0           <span class="c"># the model's parameters, starting out wrong</span>
+lr = 0.001                <span class="c"># learning rate: how big each nudge is</span>
+
+for step in range(10000):
+    dw = db = 0.0
+    for c, f in data:
+        error = (w * c + b) - f            <span class="c"># how wrong is the guess?</span>
+        dw += 2 * error * c / len(data)    <span class="c"># which way should w move?</span>
+        db += 2 * error / len(data)        <span class="c"># which way should b move?</span>
+    w -= lr * dw                           <span class="c"># nudge both downhill</span>
+    b -= lr * db
+
+print(w, b)    <span class="c"># 1.8 32.0</span></code></pre>
+  <p>Every AI model, including the largest, is trained with a loop shaped exactly like this one:</p>
+  <div class="loop" aria-label="The training loop">
+    <div><i>1</i><b>Guess</b>Run the model on an example.</div>
+    <div><i>2</i><b>Measure</b>Compute the loss.</div>
+    <div><i>3</i><b>Find downhill</b>Work out which way each parameter should move.</div>
+    <div><i>4</i><b>Nudge</b>Move every parameter a little. Repeat.</div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="ch" id="gradients">
+  <header><div class="chno">03</div><h2>Finding the way downhill</h2></header>
+  <p>Step 3 is the clever part. How does the program know which way to move <code>w</code>?</p>
+  <p>The simple way: <strong>try it</strong>. Nudge <code>w</code> up by a tiny amount, say 0.0001, and recompute the loss. If the loss went up, <code>w</code> should go down, and the other way round. How much the loss changed tells you how steep the slope is.</p>
+<pre><code>def loss(w, b):
+    return sum(((w * c + b) - f) ** 2 for c, f in data) / len(data)
+
+tiny = 0.0001
+slope_w = (loss(w + tiny, b) - loss(w, b)) / tiny   <span class="c"># positive means: lower w</span></code></pre>
+  <p>That slope is called the <strong>gradient</strong>. In the earlier program, the lines computing <code>dw</code> and <code>db</code> calculate it exactly with a formula from calculus (a <em>derivative</em>) instead of by trial nudging. That's faster: one calculation instead of one extra loss evaluation per parameter. With billions of parameters, nudging each one separately would take forever.</p>
+  <div class="key">
+    <p><strong>The gradient</strong> says, for every parameter, which direction increases the loss and how strongly. Move each parameter the opposite way and the loss goes down. This is called <strong>gradient descent</strong>.</p>
+  </div>
+  <p>The usual picture: you're on a hillside in thick fog, trying to reach the bottom of the valley. You can't see it, but you can feel the slope under your feet. So you take a small step downhill, feel again, and repeat. The height is the loss; your position is the parameters.</p>
+  <p>The step size is the <strong>learning rate</strong> (<code>lr</code>). Too small and training takes forever. Too large and you overshoot the valley and bounce up the other side, and the loss explodes. In the panel above, training needs about 5,000 steps because the learning rate has to be small enough not to overshoot. Choosing it well is one of the main skills in training models.</p>
+</section>
+
+<!-- 4 -->
+<section class="ch" id="neurons">
+  <header><div class="chno">04</div><h2>Neurons</h2></header>
+  <p>A straight line was enough for temperatures. Most interesting problems aren't straight lines. To handle them we need a richer function, and the building block is the <strong>artificial neuron</strong>. Biology inspired the name, but it's simple arithmetic:</p>
+  <figure class="diagram">
+    <svg viewBox="0 0 560 190" role="img" aria-label="A neuron: three inputs each multiplied by a weight, summed with a bias, passed through an activation function">
+      <g font-family="var(--font-mono)" font-size="13" fill="var(--fg)">
+        <g>
+          <circle cx="50" cy="40" r="20" fill="var(--accent-soft)" stroke="var(--accent)"></circle><text x="50" y="45" text-anchor="middle">x1</text>
+          <circle cx="50" cy="95" r="20" fill="var(--accent-soft)" stroke="var(--accent)"></circle><text x="50" y="100" text-anchor="middle">x2</text>
+          <circle cx="50" cy="150" r="20" fill="var(--accent-soft)" stroke="var(--accent)"></circle><text x="50" y="155" text-anchor="middle">x3</text>
+        </g>
+        <g stroke="var(--muted)" stroke-width="1.5" fill="none">
+          <line x1="70" y1="40" x2="228" y2="90"></line><line x1="70" y1="95" x2="228" y2="95"></line><line x1="70" y1="150" x2="228" y2="100"></line>
+        </g>
+        <text x="140" y="52" fill="var(--warm)">× w1</text><text x="140" y="89" fill="var(--warm)">× w2</text><text x="140" y="142" fill="var(--warm)">× w3</text>
+        <circle cx="260" cy="95" r="32" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5"></circle>
+        <text x="260" y="92" text-anchor="middle" font-size="18">Σ</text><text x="260" y="112" text-anchor="middle" font-size="11" fill="var(--muted)">+ b</text>
+        <line x1="292" y1="95" x2="350" y2="95" stroke="var(--muted)" stroke-width="1.5"></line>
+        <rect x="350" y="70" width="84" height="50" rx="8" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5"></rect>
+        <path d="M362 108 C 382 108, 384 82, 392 82 C 400 82, 402 82, 422 82" stroke="var(--accent)" stroke-width="2" fill="none"></path>
+        <text x="392" y="138" text-anchor="middle" font-size="11" fill="var(--muted)">activation</text>
+        <line x1="434" y1="95" x2="490" y2="95" stroke="var(--muted)" stroke-width="1.5"></line>
+        <text x="500" y="100">out</text>
+      </g>
+    </svg>
+    <figcaption>Multiply each input by its weight, add them up with a bias, then bend the result with an activation function.</figcaption>
+  </figure>
+<pre><code>import math
+
+def neuron(inputs, weights, bias):
+    total = sum(x * w for x, w in zip(inputs, weights)) + bias   <span class="c"># weighted sum</span>
+    return math.tanh(total)                                      <span class="c"># activation</span></code></pre>
+  <ul class="tidy">
+    <li><strong>Weights</strong> decide how much each input matters. A big weight means "pay attention to this"; a negative one means "this counts against".</li>
+    <li><strong>The bias</strong> shifts the result, like <code>b</code> in the temperature model.</li>
+    <li><strong>The activation function</strong> bends the output. <code>tanh</code> squashes any number into the range −1 to 1 along an S-shaped curve.</li>
+  </ul>
+  <p>Why the bend? Without it, a neuron is just <code>w × x + b</code> again, a straight line. Stacking straight lines gives you another straight line, no matter how many you stack. The bend is what lets a network combine many simple pieces into curves, corners and complicated shapes.</p>
+</section>
+
+<!-- 5 -->
+<section class="ch" id="networks">
+  <header><div class="chno">05</div><h2>Networks</h2></header>
+  <p>Put several neurons side by side and you get a <strong>layer</strong>. Feed one layer's outputs into the next layer and you get a <strong>neural network</strong>. Layers between the input and the output are called <em>hidden layers</em>. "Deep learning" just means networks with many layers.</p>
+  <figure class="diagram">
+    <svg viewBox="0 0 520 220" role="img" aria-label="A network with two inputs, four hidden neurons and one output">
+      <g id="netlines" stroke="var(--rule)" stroke-width="1.5"></g>
+      <g font-family="var(--font-mono)" font-size="12" fill="var(--muted)">
+        <text x="80" y="212" text-anchor="middle">input</text>
+        <text x="260" y="212" text-anchor="middle">hidden layer</text>
+        <text x="440" y="212" text-anchor="middle">output</text>
+      </g>
+      <g id="netnodes"></g>
+    </svg>
+    <figcaption>The network in <code>learn/01_xor.py</code>: 2 inputs, 4 hidden neurons, 1 output. Every line is a weight, so this network has 8 + 4 weights and 5 biases, 17 parameters in all.</figcaption>
+  </figure>
+  <p>Here's the remarkable part: <strong>nobody tells the hidden neurons what to do</strong>. You only give examples of inputs and correct outputs. During training, each hidden neuron drifts toward detecting something useful. In image models, early layers end up detecting edges, middle layers detect shapes like eyes and wheels, and later layers detect "cat" or "car". All of that emerges from the same guess, measure, find downhill, nudge loop.</p>
+  <p>Your first exercise, <code>learn/01_xor.py</code>, trains this exact network on <strong>XOR</strong>: output 1 when exactly one of two inputs is 1. It's the classic problem a single neuron can't solve, because no single straight line separates the 1s from the 0s. With a hidden layer it's easy.</p>
+</section>
+
+<!-- 6 -->
+<section class="ch" id="backprop">
+  <header><div class="chno">06</div><h2>Backpropagation</h2></header>
+  <p>In the temperature model, working out the gradient took two short formulas. In a network, the loss depends on the output, which depends on the hidden neurons, which depend on the first layer's weights. How do you get the gradient of the loss with respect to a weight buried deep inside?</p>
+  <p>With the <strong>chain rule</strong>, which sounds scary but is about gears. If turning gear A once turns gear B twice, and turning B once turns C three times, then turning A once turns C <strong>2 × 3 = 6</strong> times. You multiply the rates along the chain.</p>
+  <div class="key">
+    <p><strong>Backpropagation</strong> applies the chain rule from the loss backwards through the network. Each step multiplies by one local rate ("how much does this operation's output change when its input changes?"). At the end, every weight knows its gradient.</p>
+  </div>
+  <p>In <code>01_xor.py</code> you'll see backpropagation written out by hand: lines like <code>dh = dy * w2[j] * (1 - h[j] ** 2)</code> are exactly this gear multiplication. Doing it by hand works for 17 parameters. It's hopeless for a model with millions of them and dozens of different operations.</p>
+  <p>So we automate it. <strong>Autograd</strong> (automatic gradients) is a small piece of bookkeeping: every number remembers which numbers it was calculated from and what operation made it. When you call <code>loss.backward()</code>, it walks that record in reverse, applying the chain rule at each step. That's your second exercise, <code>learn/02_autograd.py</code>, and it's the core of what professional tools like PyTorch and MLX do.</p>
+</section>
+
+<!-- 7 -->
+<section class="ch" id="words">
+  <header><div class="chno">07</div><h2>From numbers to words</h2></header>
+  <p>Neural networks only do arithmetic. To work with text, we first turn text into numbers. We split it into pieces called <strong>tokens</strong> and give each piece an ID:</p>
+<pre><code>"Alice is learning"  →  ["Al", "ice", " is", " learning"]  →  [2081, 558, 374, 6975]</code></pre>
+  <p>Tokens can be single characters, whole words, or (most commonly) common chunks of words. The part that does the splitting is the <strong>tokenizer</strong>. You'll build one in Phase 5.</p>
+  <p>Now the big idea behind every chatbot: a <strong>language model</strong> is a network trained on one task, <strong>predict the next token</strong>. Given "The cat sat on the", it outputs a probability for every token it knows: " mat" 31%, " floor" 12%, " sofa" 9%, and so on. To generate text, pick a token from those probabilities, add it to the text, and ask again. Repeat.</p>
+  <p>The loss for this task asks: <em>how surprised was the model by the token that really came next?</em> If it gave the real next token a high probability, the loss is low; if it thought that token was unlikely, the loss is high. (This loss is called <em>cross-entropy</em>.)</p>
+
+  <div class="lab" id="lab-bigram">
+    <div class="lab-title">Try it · The simplest language model there is</div>
+    <p>This model learns from one paragraph of text by <strong>counting</strong>: for each letter, how often each other letter comes right after it. That's a <em>bigram model</em>, the first thing you'll build in Phase 2. Pick a letter to see what it predicts comes next.</p>
+    <div class="chars" id="chars" role="group" aria-label="Pick the current letter"></div>
+    <div class="bars" id="bars" aria-live="polite"></div>
+    <div class="buttons"><button id="gen" type="button" class="primary">Generate text</button></div>
+    <div class="gen" id="gen-out" aria-live="polite"></div>
+    <p class="note">The output looks a bit like English: real letter pairs, some short real words. It only ever looks one letter back, so it can't do better. Real language models look back at thousands of tokens at once, and learn the probabilities with a neural network instead of counting.</p>
+  </div>
+
+  <p>To predict the next token well across all the text on the internet, a model ends up having to learn grammar, facts, style and even patterns of reasoning, because all of those help predict what comes next. Nobody programs those skills in. They're side effects of getting very good at one simple game.</p>
+</section>
+
+<!-- 8 -->
+<section class="ch" id="embeddings">
+  <header><div class="chno">08</div><h2>Meaning as numbers</h2></header>
+  <p>A token ID like 2081 is just a label; the number itself means nothing. So the first layer of a language model is a lookup table called an <strong>embedding</strong>: every token gets its own list of numbers (a <em>vector</em>), say 512 of them. Those numbers start random and are learned during training like any other weights.</p>
+<pre><code>embedding = {
+    "cat":   [0.21, -0.83, 0.47, ...],   <span class="c"># 512 numbers, learned</span>
+    "dog":   [0.25, -0.79, 0.51, ...],   <span class="c"># close to "cat"</span>
+    "piano": [-0.66, 0.12, -0.30, ...],  <span class="c"># far from both</span>
+}</code></pre>
+  <p>After training, tokens used in similar ways end up with similar vectors. "Cat" and "dog" land near each other because they appear in similar sentences. Directions in this space even pick up meanings: the step from "man" to "woman" turns out similar to the step from "king" to "queen". Nobody designed that; it falls out of predicting the next token. <span class="note">(The numbers above are made up to illustrate.)</span></p>
+</section>
+
+<!-- 9 -->
+<section class="ch" id="attention">
+  <header><div class="chno">09</div><h2>Transformers and attention</h2></header>
+  <p>To predict the next token, the model has to combine information from earlier tokens. Take this sentence:</p>
+  <figure class="diagram">
+    <svg viewBox="0 0 640 170" role="img" aria-label="Attention from the word it: strongest to book, weaker to shelf and Alice">
+      <g id="attn"></g>
+    </svg>
+    <figcaption>When processing "it", attention lets the model look back at every earlier word and decide how much each one matters. Here it focuses on "book", since books are heavy and shelves usually aren't the point. The weights shown are made up to illustrate.</figcaption>
+  </figure>
+  <p>That's <strong>attention</strong>, the key invention behind modern AI (from a 2017 paper titled <em>Attention Is All You Need</em>). It works like this:</p>
+  <ul class="tidy">
+    <li>Each token produces a <strong>query</strong>: "what am I looking for?" ("it" looks for the noun it refers to).</li>
+    <li>Each token produces a <strong>key</strong>: "what do I offer?" ("book" offers: a heavy, physical object).</li>
+    <li>Comparing a query with every key gives a score. The scores become percentages that add up to 100%.</li>
+    <li>Each token also produces a <strong>value</strong>, the information it passes on. The token's new representation is the values mixed in those percentages.</li>
+  </ul>
+  <p>Queries, keys and values are all made by multiplying the embedding by weight tables, so they are learned too. A model runs many of these attention "heads" side by side, each free to learn a different pattern: one tracks what "it" refers to, another tracks grammar, another follows quotation marks.</p>
+  <p>A <strong>transformer</strong> is a stack of identical blocks, each one an attention step followed by a small neural network like the ones in chapter 5. Small models stack a handful of blocks; large ones stack around a hundred. The overall shape:</p>
+<pre><code>tokens → embedding → [ attention → neural network ] × N blocks → probabilities for the next token</code></pre>
+  <p>That's the architecture of ChatGPT, Claude, Qwen, Llama and the Alice you'll build in Phase 4. The differences between them are mostly size, training data and training details.</p>
+</section>
+
+<!-- 10 -->
+<section class="ch" id="making">
+  <header><div class="chno">10</div><h2>Making a chatbot</h2></header>
+  <p>Building a chatbot happens in three stages.</p>
+  <h3>Stage 1: pretraining</h3>
+  <p>Take a transformer with random weights and train it to predict the next token on an enormous amount of text: books, Wikipedia, websites, code. This is where nearly all the knowledge comes from, and nearly all the cost. The result is a <strong>base model</strong>. It doesn't answer questions; it continues text. Ask "What is the capital of France?" and it might continue with "What is the capital of Germany?", because that's what a list of quiz questions looks like.</p>
+  <h3>Stage 2: chat training</h3>
+  <p>Train further on thousands of example conversations in a fixed format, so the model learns that after a user's message comes a helpful answer:</p>
+<pre><code>&lt;|user|&gt;What's the capital of France?&lt;|end|&gt;&lt;|alice|&gt;Paris.&lt;|end|&gt;</code></pre>
+  <p>This is called <strong>fine-tuning</strong>. It's far cheaper than pretraining, because the model already knows the language; it's learning a format and a manner. Big labs add a third step where the model is trained to prefer answers people rated as better.</p>
+  <h3>Stage 3: running it</h3>
+  <p>Using a trained model is called <strong>inference</strong>. The weights are saved in a file, and generating a reply is a loop:</p>
+<pre><code>text = "&lt;|user|&gt;Hi!&lt;|end|&gt;&lt;|alice|&gt;"
+while True:
+    probabilities = model(text)       <span class="c"># run the whole network once</span>
+    token = pick(probabilities)       <span class="c"># sample, with some randomness</span>
+    if token == "&lt;|end|&gt;":
+        break
+    text += token                     <span class="c"># and go again</span></code></pre>
+  <p>Every chatbot reply you've ever seen was produced one token at a time by a loop like this. The amount of randomness in <code>pick</code> is the <strong>temperature</strong>: low means safe and predictable, high means varied and sometimes strange.</p>
+  <h3>How big is "big"?</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Model</th><th>Parameters</th><th>Trained on</th></tr></thead>
+    <tbody>
+      <tr><td>Your XOR network</td><td class="num">17</td><td>4 examples</td></tr>
+      <tr><td>Alice-base (your Phase 6 goal)</td><td class="num">~125 million</td><td>~2.5 billion tokens, days on your Mac</td></tr>
+      <tr><td>GPT-2 small (2019)</td><td class="num">124 million</td><td>tens of billions of tokens</td></tr>
+      <tr><td>Today's large open models</td><td class="num">tens to hundreds of billions</td><td>tens of trillions of tokens, thousands of GPUs for weeks</td></tr>
+    </tbody>
+  </table></div>
+  <p>Alice won't rival the giants, and that's not the point. She'll be built from the same ideas, and you'll have written every part of her.</p>
+</section>
+
+<!-- 11 -->
+<section class="ch" id="abilities">
+  <header><div class="chno">11</div><h2>Adding abilities</h2></header>
+  <p>A trained model does exactly one thing: predict the next token. Everything else people call a "capability" is added in one of these ways:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Method</th><th>What it does</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Instructions</strong></td><td>Text placed before the conversation that sets her personality and rules</td><td>"You are Alice. Answer briefly."</td></tr>
+      <tr><td><strong>Fine-tuning</strong></td><td>More training on examples of a new skill or style</td><td>Training on conversations where she explains code</td></tr>
+      <tr><td><strong>Tools</strong></td><td>She writes a request in a special format, your program carries it out and pastes the result back</td><td><code>&lt;|tool|&gt;calculate(17*23)</code> → <code>391</code></td></tr>
+      <tr><td><strong>Memory</strong></td><td>Your program looks up relevant notes and adds them to the text she sees</td><td>Remembering your name between conversations</td></tr>
+      <tr><td><strong>More or better data</strong></td><td>Train longer, or on more and cleaner text</td><td>A bigger Alice that knows more</td></tr>
+    </tbody>
+  </table></div>
+  <p>Notice that tools and memory don't change the model at all. They're ordinary Python around the model. That's a big part of why AI products feel capable: much of what they do is careful programming around a text predictor.</p>
+</section>
+
+<!-- 12 -->
+<section class="ch" id="path">
+  <header><div class="chno">12</div><h2>Your path with Alice</h2></header>
+  <p>Each chapter above maps to a phase in <code>PLAN.md</code>. You'll build every idea yourself, in this order:</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Phase</th><th>You build</th><th>Chapters</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Networks with hand-written gradients, then your own autograd</td><td>2 to 6</td></tr>
+      <tr><td class="num">2</td><td>Language models: counting, then learning, then a small network</td><td>7 and 8</td></tr>
+      <tr><td class="num">3</td><td>The same on the GPU, with your own optimizer</td><td>3</td></tr>
+      <tr><td class="num">4</td><td>A transformer, piece by piece</td><td>9</td></tr>
+      <tr><td class="num">5</td><td>Your own tokenizer</td><td>7</td></tr>
+      <tr><td class="num">6</td><td>Pretraining Alice-base</td><td>10</td></tr>
+      <tr><td class="num">7</td><td>Teaching her to chat</td><td>10</td></tr>
+      <tr><td class="num">8</td><td>Running her: generation and a server</td><td>10</td></tr>
+      <tr><td class="num">9</td><td>New abilities</td><td>11</td></tr>
+    </tbody>
+  </table></div>
+  <div class="alice">
+    <b>Next step</b>
+    <span>Run <code>python learn/01_xor.py</code>. Read it alongside chapters 4 to 6, then try the "break it on purpose" list at the top of the file. When the backward pass makes sense, start <code>learn/02_autograd.py</code>.</span>
+  </div>
+</section>
+
+<section class="ch" id="glossary">
+  <header><div class="chno">Reference</div><h2>Glossary</h2></header>
+  <dl class="gloss">
+    <dt>Model</dt><dd>A function with adjustable numbers inside, whose numbers are chosen by training.</dd>
+    <dt>Parameter, weight</dt><dd>One of those adjustable numbers. "A 125M model" has 125 million of them.</dd>
+    <dt>Bias</dt><dd>A parameter that's added rather than multiplied; it shifts a neuron's output.</dd>
+    <dt>Loss</dt><dd>One number for how wrong the model is on some examples. Training tries to make it small.</dd>
+    <dt>Gradient</dt><dd>For each parameter: which way, and how strongly, it pushes the loss up. Moving against it lowers the loss.</dd>
+    <dt>Gradient descent</dt><dd>Repeatedly nudging every parameter against its gradient.</dd>
+    <dt>Learning rate</dt><dd>The size of each nudge.</dd>
+    <dt>Neuron</dt><dd>Weighted sum of inputs, plus a bias, passed through an activation function.</dd>
+    <dt>Activation function</dt><dd>The bend (tanh, ReLU, sigmoid) that lets stacked neurons form curves instead of one straight line.</dd>
+    <dt>Layer, network</dt><dd>Neurons side by side form a layer; layers in sequence form a network.</dd>
+    <dt>Backpropagation</dt><dd>Computing every gradient by applying the chain rule backwards from the loss.</dd>
+    <dt>Autograd</dt><dd>Code that records each calculation so backpropagation happens automatically.</dd>
+    <dt>Token</dt><dd>A piece of text (a character, word or word-chunk) with a numeric ID.</dd>
+    <dt>Tokenizer</dt><dd>The code that splits text into tokens and joins them back.</dd>
+    <dt>Language model</dt><dd>A model that outputs a probability for every possible next token.</dd>
+    <dt>Embedding</dt><dd>The learned list of numbers that represents a token.</dd>
+    <dt>Attention</dt><dd>How each token decides which earlier tokens to take information from.</dd>
+    <dt>Transformer</dt><dd>A stack of blocks, each attention followed by a small neural network.</dd>
+    <dt>Pretraining</dt><dd>Training a model from random weights on huge amounts of text to predict the next token.</dd>
+    <dt>Fine-tuning</dt><dd>Further training on a smaller, specific dataset, such as conversations.</dd>
+    <dt>Inference</dt><dd>Using a trained model to produce output.</dd>
+    <dt>Temperature</dt><dd>How much randomness goes into picking each token.</dd>
+    <dt>Overfitting</dt><dd>Memorising the training examples instead of learning the general pattern, so new examples go badly.</dd>
+  </dl>
+</section>
+
+<footer>Written for the Alice project: a language model built from scratch, one phase at a time.</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  /* ---------- Lab 1: Celsius to Fahrenheit ---------- */
+  var DATA = [[-10, 14], [0, 32], [10, 50], [20, 68], [30, 86], [40, 104]];
+  var LR = 0.001, w = 0, b = 0, steps = 0, running = false;
+  var X0 = -15, X1 = 45, Y0 = -20, Y1 = 140;
+  function px(c) { return 40 + (c - X0) / (X1 - X0) * 345; }
+  function py(f) { return 230 - (f - Y0) / (Y1 - Y0) * 220; }
+
+  var grid = document.getElementById("tgrid");
+  [-10, 0, 10, 20, 30, 40].forEach(function (c) {
+    el("line", { x1: px(c), x2: px(c), y1: 10, y2: 230, stroke: "var(--rule)", "stroke-width": 1 }, grid);
+    el("text", { x: px(c), y: 248, "text-anchor": "middle", "font-size": 11, fill: "var(--muted)", "font-family": "var(--font-mono)" }, grid, c + "°C");
+  });
+  [0, 50, 100].forEach(function (f) {
+    el("line", { x1: 40, x2: 385, y1: py(f), y2: py(f), stroke: "var(--rule)", "stroke-width": 1 }, grid);
+    el("text", { x: 34, y: py(f) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)", "font-family": "var(--font-mono)" }, grid, f + "°F");
+  });
+  var pts = document.getElementById("tpts"), errs = document.getElementById("terr"), line = document.getElementById("tline");
+  var errLines = DATA.map(function () { return el("line", { stroke: "var(--warm)", "stroke-width": 2, "stroke-dasharray": "3 3" }, errs); });
+  DATA.forEach(function (d) { el("circle", { cx: px(d[0]), cy: py(d[1]), r: 5, fill: "var(--fg)" }, pts); });
+
+  var wIn = document.getElementById("w-in"), bIn = document.getElementById("b-in");
+  function lossGrad() {
+    var L = 0, dw = 0, db = 0, n = DATA.length;
+    DATA.forEach(function (d) { var e = w * d[0] + b - d[1]; L += e * e; dw += 2 * e * d[0]; db += 2 * e; });
+    return { L: L / n, dw: dw / n, db: db / n };
+  }
+  function render() {
+    line.setAttribute("x1", px(X0)); line.setAttribute("y1", py(w * X0 + b));
+    line.setAttribute("x2", px(X1)); line.setAttribute("y2", py(w * X1 + b));
+    DATA.forEach(function (d, i) {
+      var l = errLines[i];
+      l.setAttribute("x1", px(d[0])); l.setAttribute("x2", px(d[0]));
+      l.setAttribute("y1", py(d[1])); l.setAttribute("y2", py(w * d[0] + b));
+    });
+    var g = lossGrad();
+    wIn.value = w; bIn.value = b;
+    document.getElementById("w-out").textContent = w.toFixed(2);
+    document.getElementById("b-out").textContent = b.toFixed(1);
+    document.getElementById("loss-out").textContent = g.L < 0.01 ? g.L.toFixed(4) : g.L.toFixed(2);
+    document.getElementById("steps-out").textContent = steps.toLocaleString();
+    document.getElementById("pred-out").textContent = (w * 100 + b).toFixed(1) + " °F";
+    var hint = document.getElementById("hint");
+    if (g.L < 0.001) {
+      hint.innerHTML = "<b>Loss is about zero.</b> Real answer: 100 °C = 212 °F. The model found w = 1.8, b = 32.";
+    } else {
+      function dir(v) { return Math.abs(v) < 0.005 ? "about right" : (v > 0 ? "lower it" : "raise it"); }
+      hint.innerHTML = "<b>Downhill direction</b> (from the gradient): w: " + dir(g.dw) + " (gradient " + g.dw.toFixed(1) + ") · b: " + dir(g.db) + " (gradient " + g.db.toFixed(2) + ")";
+    }
+  }
+  function step(k) { for (var i = 0; i < k; i++) { var g = lossGrad(); w -= LR * g.dw; b -= LR * g.db; steps++; } }
+  wIn.addEventListener("input", function () { running = false; w = parseFloat(wIn.value); render(); });
+  bIn.addEventListener("input", function () { running = false; b = parseFloat(bIn.value); render(); });
+  document.getElementById("step1").addEventListener("click", function () { running = false; step(1); render(); });
+  document.getElementById("step100").addEventListener("click", function () { running = false; step(100); render(); });
+  document.getElementById("reset").addEventListener("click", function () { running = false; w = 0; b = 0; steps = 0; render(); });
+  document.getElementById("train").addEventListener("click", function () {
+    var target = Math.max(5000, steps);
+    if (steps >= 5000) target = steps + 5000;
+    if (reduceMotion) { step(target - steps); render(); return; }
+    running = true;
+    (function frame() {
+      if (!running) return;
+      step(Math.min(40, target - steps)); render();
+      if (steps < target) requestAnimationFrame(frame); else running = false;
+    })();
+  });
+  render();
+
+  /* ---------- Network diagram ---------- */
+  var nl = document.getElementById("netlines"), nn = document.getElementById("netnodes");
+  var L0 = [[80, 70], [80, 130]], L1 = [[260, 30], [260, 80], [260, 130], [260, 180]], L2 = [[440, 100]];
+  L0.forEach(function (a) { L1.forEach(function (c) { el("line", { x1: a[0], y1: a[1], x2: c[0], y2: c[1] }, nl); }); });
+  L1.forEach(function (a) { L2.forEach(function (c) { el("line", { x1: a[0], y1: a[1], x2: c[0], y2: c[1] }, nl); }); });
+  L0.forEach(function (p, i) { el("circle", { cx: p[0], cy: p[1], r: 16, fill: "var(--accent-soft)", stroke: "var(--accent)" }, nn); el("text", { x: p[0], y: p[1] + 4, "text-anchor": "middle", "font-size": 12, fill: "var(--fg)", "font-family": "var(--font-mono)" }, nn, "x" + (i + 1)); });
+  L1.forEach(function (p) { el("circle", { cx: p[0], cy: p[1], r: 16, fill: "var(--surface)", stroke: "var(--fg)", "stroke-width": 1.5 }, nn); });
+  L2.forEach(function (p) { el("circle", { cx: p[0], cy: p[1], r: 16, fill: "var(--warm-soft)", stroke: "var(--warm)" }, nn); el("text", { x: p[0], y: p[1] + 4, "text-anchor": "middle", "font-size": 12, fill: "var(--fg)", "font-family": "var(--font-mono)" }, nn, "y"); });
+
+  /* ---------- Attention diagram ---------- */
+  var at = document.getElementById("attn");
+  var words = ["Alice", "put", "the", "book", "on", "the", "shelf", "because", "it"];
+  var weights = { 0: 0.07, 3: 0.62, 6: 0.18 };
+  var xs = [], x = 18;
+  words.forEach(function (wd) { var wdt = wd.length * 9.2 + 14; xs.push(x + wdt / 2); x += wdt + 10; });
+  var scale = 600 / x; if (scale > 1) scale = 1;
+  var itX = xs[8] * scale;
+  words.slice(0, 8).forEach(function (wd, i) {
+    var wt = weights[i] || 0.02, cx = xs[i] * scale;
+    var h = 20 + (itX - cx) * 0.16;
+    el("path", { d: "M" + itX + " 110 C " + itX + " " + (110 - h) + ", " + cx + " " + (110 - h) + ", " + cx + " 110", fill: "none", stroke: wt > 0.05 ? "var(--accent)" : "var(--rule)", "stroke-width": Math.max(1, wt * 14), "stroke-linecap": "round", opacity: wt > 0.05 ? 0.9 : 1 }, at);
+    if (wt > 0.05) el("text", { x: cx, y: 110 - h * 0.78 - 4, "text-anchor": "middle", "font-size": 11, fill: "var(--accent)", "font-family": "var(--font-mono)" }, at, Math.round(wt * 100) + "%");
+  });
+  words.forEach(function (wd, i) {
+    el("text", { x: xs[i] * scale, y: 132, "text-anchor": "middle", "font-size": 15 * Math.max(scale, 0.85), fill: i === 8 ? "var(--warm)" : "var(--fg)", "font-weight": i === 8 ? 700 : 400, "font-family": "var(--font-body)" }, at, wd);
+  });
+  el("text", { x: itX, y: 154, "text-anchor": "middle", "font-size": 11, fill: "var(--muted)", "font-family": "var(--font-mono)" }, at, "looking back from here");
+
+  /* ---------- Lab 2: bigram model ---------- */
+  var TEXT = ("Alice is a small language model that is learning to read and write. " +
+    "She starts with random numbers and no idea what a word is. Every time she reads a sentence, she guesses the next letter, " +
+    "checks the answer, and nudges her numbers a little so the next guess is better. After reading enough text she can write " +
+    "words of her own, then whole sentences, and in time she learns to answer questions and hold a conversation. " +
+    "There is no magic in it, only patient arithmetic repeated millions of times. The same idea trains the largest models in the world. " +
+    "They read more text, have more numbers and run on more machines, but they learn the same way: guess, measure, nudge, repeat. " +
+    "When you build her yourself, you will see each of these pieces and understand how they fit together. " +
+    "That is the best way to learn how any machine that thinks with numbers really works.").toLowerCase();
+  var ALPH = "abcdefghijklmnopqrstuvwxyz ";
+  var counts = {};
+  for (var i = 0; i < TEXT.length - 1; i++) {
+    var a = TEXT[i], n = TEXT[i + 1];
+    if (ALPH.indexOf(a) < 0 || ALPH.indexOf(n) < 0) continue;
+    counts[a] = counts[a] || {}; counts[a][n] = (counts[a][n] || 0) + 1;
+  }
+  function show(ch) { return ch === " " ? "␣" : ch; }
+  var current = "t";
+  var charsEl = document.getElementById("chars"), barsEl = document.getElementById("bars");
+  ALPH.split("").forEach(function (ch) {
+    if (!counts[ch]) return;
+    var bt = document.createElement("button");
+    bt.type = "button"; bt.textContent = show(ch); bt.setAttribute("aria-label", ch === " " ? "space" : ch);
+    bt.addEventListener("click", function () { current = ch; drawBars(); });
+    bt.dataset.ch = ch; charsEl.appendChild(bt);
+  });
+  function drawBars() {
+    Array.prototype.forEach.call(charsEl.children, function (bt) { bt.setAttribute("aria-pressed", bt.dataset.ch === current ? "true" : "false"); });
+    var c = counts[current] || {}, total = 0, list = [];
+    for (var k in c) { total += c[k]; list.push([k, c[k]]); }
+    list.sort(function (p, q) { return q[1] - p[1]; });
+    barsEl.innerHTML = "";
+    var head = document.createElement("p"); head.className = "hint";
+    head.innerHTML = "After <b>" + (current === " " ? "a space" : "“" + current + "”") + "</b>, the model predicts:";
+    barsEl.appendChild(head);
+    list.slice(0, 6).forEach(function (p) {
+      var row = document.createElement("div"); row.className = "bar";
+      var pct = p[1] / total * 100;
+      row.innerHTML = '<span>' + show(p[0]) + '</span><span class="track"><span class="fill" style="display:block;width:' + pct.toFixed(1) + '%"></span></span><span class="pct">' + pct.toFixed(0) + '%</span>';
+      barsEl.appendChild(row);
+    });
+  }
+  function sampleNext(ch) {
+    var c = counts[ch]; if (!c) return " ";
+    var total = 0, k; for (k in c) total += c[k];
+    var r = Math.random() * total;
+    for (k in c) { r -= c[k]; if (r <= 0) return k; }
+    return k;
+  }
+  function generate() {
+    var ch = current, out = ch;
+    for (var i = 0; i < 160; i++) { ch = sampleNext(ch); out += ch; }
+    document.getElementById("gen-out").textContent = out;
+  }
+  document.getElementById("gen").addEventListener("click", generate);
+  drawBars(); generate();
+})();
+</script>

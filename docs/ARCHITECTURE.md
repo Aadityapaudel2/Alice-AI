@@ -11,7 +11,8 @@ This document describes how Alice is put together: the parts, what each one owns
 - **Written from scratch.** Python standard library only (Python 3.9+). No agent or LLM frameworks. Any new
   dependency has to earn its place.
 - **One core, many interfaces.** The terminal, web page and voice front ends all use the same core.
-- **Swappable brains.** Each model sits behind one small client, so any server or model can be swapped in.
+- **Her own brain.** The model is trained from scratch in `model/` (see PLAN.md). No pretrained weights are
+  used. It is served over the standard `/v1/chat/completions` protocol, so the app and the model stay independent.
 
 ## The big picture
 
@@ -26,14 +27,28 @@ This document describes how Alice is put together: the parts, what each one owns
                     └───┬───┬───┬───┘
           ┌─────────────┘   │   └──────────────┐
           ▼                 ▼                  ▼
-   conversation.py       llm.py ◄── router.py  tools/        memory/
-   history, budget      HTTP to model  (planned)  actions   facts, recall
-   (planned)            server                    (planned)  (planned)
+   conversation.py       llm.py             tools/        memory/
+   history, budget      HTTP to model      actions       facts, recall
+   (planned)            server             (planned)     (planned)
                             │
                             ▼
-              LM Studio  http://127.0.0.1:1234/v1
-              (Qwen3.6 35B-A3B, GPT-OSS 120B)
+              model/serve.py  http://127.0.0.1:8700/v1   (Phase 8)
+              Alice's own transformer, trained from scratch
 ```
+
+## The model (`model/`, planned)
+
+| File | Phase | Owns |
+|---|---|---|
+| `tokenizer.py` | 5 | Byte-level BPE: train, encode, decode, special chat tokens |
+| `gpt.py` | 4 | The transformer: embeddings, attention, feed-forward, RMSNorm, RoPE |
+| `data.py` | 6 | Download, clean, deduplicate and tokenize text into binary shards |
+| `train.py` | 6 | Pretraining loop, optimizer, schedule, checkpoints, logging |
+| `sft.py` | 7 | Chat fine-tuning with loss masking |
+| `generate.py` | 8 | Sampling with a KV cache, streaming tokens |
+| `serve.py` | 8 | Standard-library HTTP server speaking `/v1/chat/completions` |
+
+Built on MLX arrays and `mx.grad` only. Our own layers and optimizer; `mlx.nn` and `mlx.optimizers` aren't used.
 
 Dependencies only point down: interfaces → agent → (conversation, llm, tools, memory) → config.
 Only interfaces read input or print, and only `llm.py` uses HTTP.
@@ -50,7 +65,6 @@ Only interfaces read input or print, and only `llm.py` uses HTTP.
 | `conversation.py` (planned) | The list of messages, the token budget, trimming and summarising, and saving transcripts. | Call the model directly (except for summarising, which goes through `llm.py`). |
 | `tools/` (planned) | The `@tool` decorator, tool registry and JSON schema generation, plus the tools themselves. | Run a tool that changes something without the confirmation hook. |
 | `memory/` (planned) | SQLite storage, recall with BM25 first and embeddings later, and the `remember`/`forget` tools. | Store anything outside `data/`. |
-| `router.py` (planned) | Choosing which model handles a request, and loading or unloading models with `lms`. | Make the request itself. |
 | `server.py` (planned) | An HTTP API that streams events to a browser. | Bind beyond `127.0.0.1` without a login. |
 
 ## Contracts
@@ -129,9 +143,9 @@ data/                 git-ignored
 
 ## Hardware limits
 
-The development machine is a Mac with an M5 Max and 128 GB of memory. The GPU can use about 107 GB. Qwen3.6 35B-A3B
-(about 38 GB, fast) is the default. GPT-OSS 120B (about 63 GB) is for harder reasoning. Only one large model
-should be loaded at a time, so the router (planned) has to unload one before loading the other.
+The development machine is a Mac with an M5 Max and 128 GB of memory. The GPU can use about 107 GB. Memory
+isn't the limit for Alice's sizes (a 125M-parameter model with its optimizer state needs only a few GB);
+**training time** is. See the size ladder in PLAN.md, Phase 6.
 
 ## Safety rules
 
