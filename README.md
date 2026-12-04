@@ -20,6 +20,27 @@ python3.12 -m venv .venv && source .venv/bin/activate && pip install -r requirem
 
 Each new Terminal session: `source .venv/bin/activate` from this folder.
 
+## What goes into Alice's first pretrained model?
+
+![Alice-base pretraining: prepare text, encode tokens, train by predicting the next token, then check and save the model.](docs/pretraining.svg)
+
+“Pretrained” describes the **output** here: a base model that can continue text, before it
+is taught to follow chat instructions. Alice starts with random weights.
+
+1. **Prepare text.** Start with a small corpus you have permission to train on. Remove duplicates,
+   then set aside whole documents for validation before fitting the tokenizer.
+2. **Encode tokens.** Fit Alice's tokenizer on training text only; use it unchanged on validation
+   text. For a sequence `A B C D`, the inputs are `A B C` and the targets are `B C D`.
+3. **Prove the training loop works.** Train a small causal transformer on one tiny batch first.
+   Each position must predict its target without seeing it. If the loss won't fall on that batch,
+   debug before spending an evening on the full corpus.
+4. **Train, check, and save.** Train on fresh batches and track loss on the same held-out documents.
+   Save the weights, model settings, and tokenizer together; keep the optimizer state and step
+   for resuming. Reload the checkpoint and generate a short continuation before scaling up.
+
+**Start today:** run the two Phase 1 exercises below. The diagram is the path to
+[Phase 6 in the roadmap](PLAN.md), not a claim that a trained checkpoint is available.
+
 ## Run
 
 ```bash

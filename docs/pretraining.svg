@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 100" role="img" aria-labelledby="title desc">
+  <title id="title">From text to Alice-base</title>
+  <desc id="desc">Prepare training and held-out text, encode it with the training tokenizer,
+  learn next-token prediction, then validate and save the base checkpoint.</desc>
+  <g fill="#eff6ff" stroke="#456383" stroke-width="1.5">
+    <rect x="2" y="16" width="140" height="68" rx="8"/>
+    <rect x="167" y="16" width="140" height="68" rx="8"/>
+    <rect x="332" y="16" width="140" height="68" rx="8"/>
+    <rect x="497" y="16" width="140" height="68" rx="8" fill="#dcfce7"/>
+  </g>
+  <g fill="none" stroke="#70869b" stroke-width="2">
+    <path d="M145 50h17m-6-6 6 6-6 6 M310 50h17m-6-6 6 6-6 6 M475 50h17m-6-6 6 6-6 6"/>
+  </g>
+  <g fill="#162b40" font-family="sans-serif" text-anchor="middle">
+    <g font-size="16" font-weight="bold">
+      <text x="72" y="45">Prepare text</text><text x="237" y="45">Encode tokens</text>
+      <text x="402" y="45">Train model</text><text x="567" y="45">Check and save</text>
+    </g>
+    <g font-size="13">
+      <text x="72" y="65">Split by document</text><text x="237" y="65">Fit on training text</text>
+      <text x="402" y="65">Predict next token</text><text x="567" y="65">Base checkpoint</text>
+    </g>
+  </g>
+</svg>
