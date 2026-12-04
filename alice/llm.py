@@ -4,6 +4,7 @@ Phase 0 steps (see PLAN.md):
   1. Write `chat()` (no streaming) and check you get a reply.
   2. Write `stream_chat()`: same request with "stream": true, parsed line by line.
 """
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -16,24 +17,41 @@ class LLMError(Exception):
 
 
 def _post(path, payload):
-    """POST `payload` as JSON to BASE_URL + path and return the open response.
-
-    TODO:
-      - build a urllib.request.Request with method="POST" and Content-Type: application/json
-      - open it with config.TIMEOUT
-      - turn urllib.error.URLError (server not running) and HTTPError (bad model id, etc.)
-        into LLMError with a message that tells you what to fix
-    """
-    raise NotImplementedError
+    """POST JSON and return the response. The caller closes it."""
+    request = urllib.request.Request(
+        config.BASE_URL.rstrip("/") + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        return urllib.request.urlopen(request, timeout=config.TIMEOUT)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise LLMError(
+            f"Model server returned HTTP {exc.code}. Check ALICE_BASE_URL "
+            f"and that model {config.MODEL!r} is loaded."
+        ) from exc
+    except (urllib.error.URLError, OSError) as exc:
+        raise LLMError(
+            f"Cannot reach {config.BASE_URL}. Check that LM Studio's server is running."
+        ) from exc
 
 
 def chat(messages):
-    """Send `messages` (a list of {"role": ..., "content": ...}) and return the reply text.
-
-    TODO: POST to /chat/completions with model, messages, temperature, "stream": False,
-    then read the JSON and return body["choices"][0]["message"]["content"].
-    """
-    raise NotImplementedError
+    """Send the conversation and return a single, non-streamed text reply."""
+    payload = dict(model=config.MODEL, messages=messages,
+                   temperature=config.TEMPERATURE, stream=False)
+    with _post("/chat/completions", payload) as response:
+        try:
+            content = json.load(response)["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise LLMError("Invalid chat completion from the model server.") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise LLMError("Interrupted while reading the model reply.") from exc
+    if not isinstance(content, str):
+        raise LLMError("The model server did not return a text reply.")
+    return content
 
 
 def stream_chat(messages):
