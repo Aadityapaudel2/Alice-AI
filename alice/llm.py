@@ -4,6 +4,7 @@ Alice's own model server (model/serve.py, Phase 8) speaks the standard "chat com
 POST a JSON list of messages to /v1/chat/completions and get the model's reply back,
 either all at once or streamed piece by piece.
 """
+import http.client
 import json
 import socket
 import urllib.error
@@ -19,30 +20,25 @@ class LLMError(Exception):
 # ---------------------------------------------------------------- step 1: send a request
 
 def _post(path, payload):
-    """POST `payload` as JSON to BASE_URL + path and return the open HTTP response.
-
-    The caller reads the response (all at once, or line by line when streaming) and must close it,
-    which `with _post(...) as response:` does automatically.
-    """
+    """POST JSON and return the response. The caller closes it."""
     request = urllib.request.Request(
-        config.BASE_URL + path,
+        config.BASE_URL.rstrip("/") + path,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
         return urllib.request.urlopen(request, timeout=config.TIMEOUT)
-    except urllib.error.HTTPError as e:
-        # The server answered, but with an error (unknown model, bad request...). Show its own message.
-        raise LLMError(f"The model server returned {e.code}: {_error_message(e.read())}") from None
-    except urllib.error.URLError as e:
-        # Nothing answered at that address at all.
+    except urllib.error.HTTPError as exc:
+        exc.close()
         raise LLMError(
-            f"Can't reach the model server at {config.BASE_URL} ({e.reason}). "
-            "Is Alice's model server (model/serve.py) running?"
-        ) from None
-    except socket.timeout:
-        raise LLMError(f"The model server didn't answer within {config.TIMEOUT} seconds.") from None
+            f"Model server returned HTTP {exc.code}. Check ALICE_BASE_URL "
+            f"and that model {config.MODEL!r} is loaded."
+        ) from exc
+    except (urllib.error.URLError, OSError) as exc:
+        raise LLMError(
+            f"Cannot reach {config.BASE_URL}. Check that LM Studio's server is running."
+        ) from exc
 
 
 def _error_message(body):
@@ -70,16 +66,19 @@ def _payload(messages, stream):
 # ---------------------------------------------------------------- step 2: one full reply
 
 def chat(messages):
-    """Send `messages` (a list of {"role": ..., "content": ...}) and return the whole reply as text.
-
-    Simple, but you see nothing until the model has finished writing.
-    """
-    with _post("/chat/completions", _payload(messages, stream=False)) as response:
-        body = json.load(response)
-    try:
-        return body["choices"][0]["message"]["content"] or ""
-    except (KeyError, IndexError, TypeError):
-        raise LLMError(f"Unexpected reply from the model server: {str(body)[:300]}") from None
+    """Send the conversation and return a single, non-streamed text reply."""
+    payload = dict(model=config.MODEL, messages=messages,
+                   temperature=config.TEMPERATURE, stream=False)
+    with _post("/chat/completions", payload) as response:
+        try:
+            content = json.load(response)["choices"][0]["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise LLMError("Invalid chat completion from the model server.") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise LLMError("Interrupted while reading the model reply.") from exc
+    if not isinstance(content, str):
+        raise LLMError("The model server did not return a text reply.")
+    return content
 
 
 # ---------------------------------------------------------------- step 3: streaming

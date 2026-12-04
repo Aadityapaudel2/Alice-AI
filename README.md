@@ -31,6 +31,10 @@ pytest                      # tests
 From Phase 8, `python -m model.serve` starts Alice's model and `python -m alice` chats with her.
 Datasets go in `data/` and trained weights in `checkpoints/`; both are large and never committed.
 
+Settings are in `alice/config.py`, and who Alice is lives in `alice/persona.md`.
+
+Run the client tests without a model server: `python3 -m unittest discover -s tests` (or `pytest`, which runs them all).
+
 ## License
 
 Apache 2.0. See [LICENSE](LICENSE).

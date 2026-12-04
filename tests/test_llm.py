@@ -46,5 +46,5 @@ def test_stream_chat_turns_server_errors_into_llmerror(monkeypatch):
 
 def test_unreachable_server_gives_a_helpful_error(monkeypatch):
     monkeypatch.setattr(config, "BASE_URL", "http://127.0.0.1:9/v1")  # nothing listens on port 9
-    with pytest.raises(llm.LLMError, match="model server"):
+    with pytest.raises(llm.LLMError, match="Cannot reach"):
         llm.chat([{"role": "user", "content": "hi"}])
