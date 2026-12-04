@@ -1,0 +1,9 @@
+# Alice's assistant code (alice/) uses only the standard library and needs nothing from this file.
+# These are for testing and for the learning track (neural networks and a tiny GPT from scratch).
+
+# Testing
+pytest
+
+# Learning track: arrays, then Apple-silicon GPU tensors with autograd
+numpy
+mlx

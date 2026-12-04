@@ -1,4 +1,4 @@
-"""Terminal chat with Alice. Run from the alice/ folder:  python3 -m alice"""
+"""Terminal chat with Alice. Run from the alice/ folder:  python -m alice"""
 from . import config, llm
 
 
@@ -9,18 +9,42 @@ def load_persona():
 
 
 def main():
+    # The model remembers nothing between requests. Its "memory" is this list,
+    # which we send in full every time: system prompt first, then every turn so far.
     messages = [{"role": "system", "content": load_persona()}]
-    print(f"Alice ({config.MODEL}). Ctrl+D to quit.\n")
+    print(f"Alice ({config.MODEL}). Ctrl+D to quit, Ctrl+C to stop a reply.\n")
 
-    # TODO:
-    #   loop:
-    #     read a line with input("you> "); on EOFError or KeyboardInterrupt, print() and stop
-    #     skip empty lines
-    #     append {"role": "user", ...}
-    #     print "alice> ", then print each piece from llm.stream_chat(messages) with end="", flush=True
-    #     join the pieces and append {"role": "assistant", ...} so she remembers it
-    #     on llm.LLMError: print the message and remove the user turn you just added
-    raise NotImplementedError("Phase 0: write the chat loop in alice/__main__.py")
+    while True:
+        # 1. Read what you type.
+        try:
+            text = input("you> ").strip()
+        except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C at the prompt
+            print()
+            break
+        if not text:
+            continue
+        messages.append({"role": "user", "content": text})
+
+        # 2. Stream Alice's reply to the screen as it arrives, keeping the pieces.
+        print("alice> ", end="", flush=True)
+        pieces = []
+        try:
+            for piece in llm.stream_chat(messages):
+                print(piece, end="", flush=True)
+                pieces.append(piece)
+        except llm.LLMError as e:
+            print(f"\n[error] {e}\n")
+            messages.pop()  # forget the question that failed, so you can ask again
+            continue
+        except KeyboardInterrupt:
+            print(" [stopped]", end="")
+        print("\n")
+
+        # 3. Remember her reply, so the next request includes it.
+        if pieces:
+            messages.append({"role": "assistant", "content": "".join(pieces)})
+        else:
+            messages.pop()  # stopped before she said anything
 
 
 if __name__ == "__main__":
